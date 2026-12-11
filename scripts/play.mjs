@@ -34,7 +34,7 @@ for (const [name, width, height, touch] of [['phone', 375, 812, true], ['desk', 
     if (st.s !== 'play') break;
     await push(st.a);
     if (st.top < 2.2 && st.hop === 0 && st.t > 0) { if (cdp) { await p.evaluate(() => document.getElementById('hop').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))); } else await p.keyboard.press('Space'); }
-    if (st.t > 4 + mids * 11 && mids < 5) await shot('3mid' + mids++);
+    if (st.t > 3.4 + mids * 6 && mids < 5) await shot('3mid' + mids++);
     await p.waitForTimeout(90);
   }
   const fps = await p.evaluate(() => Math.round(__n / ((performance.now() - __t) / 1000)));

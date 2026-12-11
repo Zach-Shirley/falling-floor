@@ -19,7 +19,7 @@ const HUES = [...MINE, 28, 95, 185, 250, 315];
 const shuffle = <T>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 type State = 'menu' | 'play' | 'paused' | 'over' | 'watch';
-let state: State = 'menu', beforePause: State = 'play', follow: Top | null = null, runId = 0, seenPatch = false, lastCount = 9, hopWas = 0, hudAt = 0;
+let state: State = 'menu', beforePause: State = 'play', follow: Top | null = null, runId = 0, seenPatch = false, lastCount = 9, hopWas = 0, hudAt = 0, lesson = 0, lessonAt = 0;
 let last = performance.now(), acc = 0;
 let game = make(false);
 const view = new View($<HTMLCanvasElement>('scene'), game);
@@ -37,6 +37,7 @@ function start() {
   runId++; game = make(true); view.setGame(game); follow = game.you; state = 'play'; acc = 0; seenPatch = false; lastCount = 9; hopWas = 0; clearInput();
   $('hud').hidden = false; $('hop').hidden = false; $('again2').hidden = true; show(null);
   $('hint').hidden = save.rounds >= 3;
+  lesson = 0; lessonAt = 0;
   $('hint').textContent = coarse() ? 'Drag anywhere to steer. Keep moving!' : 'Steer with the mouse, arrow keys or W A S D. Keep moving!';
 }
 function menu() {
@@ -172,7 +173,7 @@ function events() {
     else if (e.t === 'land') {
       const t = game.tops[e.id];
       if (seen(e.floor)) view.burst(t.x, t.y, e.floor, t.hue, 14, 4, 72);
-      if (t.you && state === 'play') { audio.land(); view.shake = 9; toast(e.floor === FLOORS - 1 ? 'Last floor!' : `Floor ${e.floor + 1} of ${FLOORS}`); }
+      if (t.you && state === 'play') { audio.land(); view.shake = 9; teach(e.floor); if (e.floor === FLOORS - 1) toast('Last floor! Fall here and you\'re out'); else toast(`Floor ${e.floor + 1} of ${FLOORS}`); }
     } else if (e.t === 'slip') { if (game.tops[e.id].you && loud) audio.slip(); }
     else if (e.t === 'hop') { if (game.tops[e.id].you && loud) audio.hop(); }
     else if (e.t === 'bump') {
@@ -193,22 +194,30 @@ function events() {
   game.events.length = 0;
 }
 
+let boardWas = '';
+function set(id: string, s: string) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
+/** The first three rounds explain themselves, one line at a time. */
+function teach(floor = 0) {
+  if (save.rounds >= 3) return;
+  if (floor > 0 && floor < FLOORS - 1 && lesson < 3) { lesson = 3; say('You\'re still in! Only falling off floor 4 knocks you out.'); }
+  else if (lesson === 0 && game.time > 3) { lesson = 1; say(coarse() ? 'Tiles drop behind you. Tap Hop to jump a gap.' : 'Tiles drop behind you. Space or click hops a gap.'); }
+  else if (lesson > 0 && game.time - lessonAt > 5) $('hint').hidden = true;
+}
+function say(s: string) { const h = $('hint'); h.textContent = s; h.hidden = false; lessonAt = game.time; }
 function hud(now: number) {
   if (now - hudAt < 120) return;
   hudAt = now;
   const y = game.you!;
-  $('left').textContent = `${game.left} left`;
-  $('floor').textContent = `${y.alive ? `Floor ${Math.min(FLOORS, y.floor + 1)} of ${FLOORS}` : 'You\'re out'} · ${clock(game.seconds)}`;
+  set('left', `${game.left} left`);
+  set('floor', `${y.alive ? `Floor ${Math.min(FLOORS, y.floor + 1)} of ${FLOORS}` : 'You\'re out'} · ${clock(game.seconds)}`);
   const top = game.board().slice(0, 5);
   if (!top.includes(y)) top[4] = y;
-  $('board').innerHTML = top.map(t => `<li class="${t.you ? 'me' : ''}${t.alive ? '' : ' out'}"><i style="background:hsl(${t.hue} 85% 60%)"></i><span>${t.name}</span><em>${t.alive ? 'Floor ' + (Math.min(FLOORS - 1, t.floor) + 1) : ord(t.place)}</em></li>`).join('');
+  const rows = top.map(t => `<li class="${t.you ? 'me' : ''}${t.alive ? '' : ' out'}"><i style="background:hsl(${t.hue} 85% 60%)"></i><span>${t.name}</span><em>${t.alive ? 'Floor ' + (Math.min(FLOORS - 1, t.floor) + 1) : ord(t.place)}</em></li>`).join('');
+  if (rows !== boardWas) $('board').innerHTML = boardWas = rows;
   $('hop').classList.toggle('wait', y.hopWait > 0);
   if (hopWas > 0 && y.hopWait === 0 && state === 'play' && y.fall < 0) audio.ready();
   hopWas = y.hopWait;
-  if (state === 'play' && !$('hint').hidden && game.time > 4) {
-    if (game.time < 10) $('hint').textContent = coarse() ? 'Tap Hop to jump over holes.' : 'Press Space or click to hop over holes.';
-    else $('hint').hidden = true;
-  }
+  if (state === 'play') teach();
 }
 
 // ---------- loop ----------

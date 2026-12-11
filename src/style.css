@@ -61,7 +61,7 @@ h2 { margin: 0; font-size: 32px; line-height: 1.15; }
 .gold { color: var(--gold); }
 .k { display: none; }
 @media (hover: hover) and (pointer: fine) { .k { display: inline; } .t { display: none; } }
-@media (pointer: coarse) { #hop small { display: none; } }
+@media (pointer: coarse) { #hop small { display: none; } #hint { top: calc(138px + env(safe-area-inset-top)); bottom: auto; } #toast { top: 26%; } }
 .nums { display: flex; gap: 8px; }
 .nums div { flex: 1; background: rgba(20, 12, 50, 0.45); border-radius: 14px; padding: 9px 4px; }
 .nums b { display: block; font-size: 22px; }
@@ -70,7 +70,7 @@ h2 { margin: 0; font-size: 32px; line-height: 1.15; }
   .card { padding: 14px; gap: 8px; width: min(100%, 520px); }
   .tips, .lead { display: none; }
   h1 { font-size: 32px; }
-  #hint { bottom: 16px; }
+  #hint { top: auto; bottom: 16px; }
   #hop { width: 76px; height: 76px; }
   #board { font-size: 12px; }
 }

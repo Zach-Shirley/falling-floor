@@ -1,33 +1,39 @@
 // Bots see the same floor you do: standing tiles, holes, and which tiles are about to go. Levels change how
-// often they look, how often they pick a poor route, and how readily they hop. Speed and rules never change.
+// often they look, how often they pick a poor route, how readily they hop, and how often they freeze up
+// when holes close in. Speed and rules never change.
 import type { Game, Level, Top } from './game';
 import { FLOORS, HOP_SPEED, HOP_TIME } from './game';
 
-export const LEVELS: Record<Level, { look: number; noise: number; hop: number; ahead: number }> = {
-  easy: { look: 0.36, noise: 9, hop: 0.35, ahead: 8 },
-  normal: { look: 0.26, noise: 6, hop: 0.7, ahead: 12 },
-  hard: { look: 0.08, noise: 0.8, hop: 1, ahead: 45 },
+export const LEVELS: Record<Level, { look: number; noise: number; hop: number; ahead: number; freeze: number }> = {
+  easy: { look: 0.36, noise: 9, hop: 0.35, ahead: 8, freeze: 0.09 },
+  normal: { look: 0.26, noise: 6, hop: 0.7, ahead: 12, freeze: 0.045 },
+  hard: { look: 0.08, noise: 0.8, hop: 1, ahead: 45, freeze: 0 },
 };
-export interface Brain { l: (typeof LEVELS)[Level]; wait: number; goal: number; from: number; nerve: number }
+export interface Brain { l: (typeof LEVELS)[Level]; wait: number; goal: number; from: number; frozen: number }
 export function makeBrain(level: Level, rng: () => number): Brain {
   const l = LEVELS[level];
-  return { l: { ...l, noise: l.noise * (0.7 + rng() * 0.6), look: l.look * (0.8 + rng() * 0.4) }, wait: 0.1 + rng() * 0.3, goal: -1, from: -1, nerve: rng() };
+  return { l: { ...l, noise: l.noise * (0.7 + rng() * 0.6), look: l.look * (0.8 + rng() * 0.4) }, wait: 0.1 + rng() * 0.3, goal: -1, from: -1, frozen: 0 };
 }
 
+let stamp = new Int32Array(0), mark = 0; // reused, so thinking makes no garbage
+const queue: number[] = [];
 /** Standing tiles reachable from c, counted up to `cap`. Tiles already dropping don't count. */
 export function room(game: Game, floor: number, c: number, cap: number): number {
-  const { g } = game, seen = new Set([c]), q = [c];
-  for (let i = 0; i < q.length && q.length < cap; i++) for (let k = 0; k < 6; k++) {
+  const { g } = game, q = queue;
+  if (stamp.length < g.n) stamp = new Int32Array(g.n);
+  mark++; stamp[c] = mark; q[0] = c;
+  let len = 1;
+  for (let i = 0; i < len && len < cap; i++) for (let k = 0; k < 6; k++) {
     const n = g.nbr[q[i] * 6 + k];
-    if (n < 0 || seen.has(n) || !game.solid(floor, n) || game.heat[floor][n] > 0) continue;
-    seen.add(n); q.push(n);
+    if (n < 0 || stamp[n] === mark || !game.solid(floor, n) || game.heat[floor][n] > 0) continue;
+    stamp[n] = mark; q[len++] = n;
   }
-  return q.length;
+  return len;
 }
 
 export function think(game: Game, t: Top, dt: number) {
   const b = t.brain!, { g } = game;
-  b.wait -= dt;
+  b.wait -= dt; b.frozen -= dt;
   if (t.fall >= 0) { // steer the drop toward the nearest standing tile below
     const f = t.floor + 1; t.dirX = t.dirY = 0; b.goal = -1;
     if (f >= FLOORS || game.solid(f, g.at(t.x, t.y))) return;
@@ -37,6 +43,7 @@ export function think(game: Game, t: Top, dt: number) {
     return;
   }
   if (t.hop > 0) return;
+  if (b.frozen > 0) { t.dirX = t.dirY = 0; return; }
   const here = g.at(t.x, t.y);
   if (here < 0) return;
   const there = b.goal >= 0 && Math.hypot(g.x[b.goal] - t.x, g.y[b.goal] - t.y) < 0.45;
@@ -45,13 +52,15 @@ export function think(game: Game, t: Top, dt: number) {
   b.wait = b.l.look * (0.8 + game.rng() * 0.4);
   if (!lost && game.heat[t.floor][here] > 0.2) { aim(game, t, b.goal); return; }
 
-  let best = -1, score = -Infinity;
+  let best = -1, score = -Infinity, ways = 0;
   for (let k = 0; k < 6; k++) {
     const n = g.nbr[here * 6 + k];
     if (!game.solid(t.floor, n)) continue;
+    if (!game.heat[t.floor][n]) ways++;
     const s = rate(game, t, n);
     if (s > score) { score = s; best = n; }
   }
+  if (ways < 4 && game.rng() < b.l.freeze) { b.frozen = 0.35 + game.rng() * 0.3; b.goal = -1; t.dirX = t.dirY = 0; return; }
   const trapped = best < 0 || room(game, t.floor, best, 6) < 4;
   if (trapped && t.hopWait <= 0 && game.rng() < b.l.hop) {
     const far = HOP_SPEED * HOP_TIME; let hb = -1, hs = 5;

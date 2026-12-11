@@ -6,29 +6,32 @@ const GLAZE: [number, number, number][] = [[14, 78, 66], [40, 82, 62], [168, 48,
 const DEPTH = 0.78; // each floor down is this much smaller
 interface Spark { x: number; y: number; z: number; vx: number; vy: number; life: number; max: number; size: number; color: string }
 type Kind = 'a' | 'b' | 'hot' | 'patch';
+const KINDS: Kind[] = ['a', 'b', 'hot', 'patch'];
 const depth = (t: Top) => t.floor + (t.fall >= 0 ? Math.min(1, t.fall * t.fall * 0.6 + t.fall * 0.4) : 0);
 
 export class View {
   ctx: CanvasRenderingContext2D; w = 1; h = 1; dpr = 1; unit = 30;
   x = 0; y = 0; z = 0; shake = 0; sparks: Spark[] = [];
   private sky = document.createElement('canvas');
-  private sprites = new Map<string, HTMLCanvasElement>();
+  private atlas = document.createElement('canvas'); // every tile look, in one sheet
+  private cw = 0; private ch = 0;
+  private labels = new Map<string, HTMLCanvasElement>();
   private prev = new Map<number, [number, number, number]>();
   private spin = 0;
 
   constructor(public canvas: HTMLCanvasElement, public game: Game) { this.ctx = canvas.getContext('2d')!; this.resize(); }
 
   resize() {
-    this.w = innerWidth; this.h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, 2);
+    this.w = innerWidth; this.h = innerHeight; this.dpr = Math.min(devicePixelRatio || 1, 2, Math.max(1, Math.sqrt(4.5e6 / (this.w * this.h)))); // very large screens draw a little softer, and smoother
     this.canvas.width = Math.round(this.w * this.dpr); this.canvas.height = Math.round(this.h * this.dpr);
     this.unit = Math.max(21, Math.min(46, Math.min(this.w / 15.5, this.h / 15)));
-    this.sprites.clear();
+    this.paintTiles(); this.labels.clear();
     this.sky.width = 64; this.sky.height = 128;
     const c = this.sky.getContext('2d')!, g = c.createLinearGradient(0, 0, 0, 128);
     g.addColorStop(0, '#2a2350'); g.addColorStop(0.55, '#4b3470'); g.addColorStop(1, '#23395e');
     c.fillStyle = g; c.fillRect(0, 0, 64, 128);
   }
-  setGame(g: Game) { this.game = g; this.prev.clear(); this.sparks = []; const t = g.you ?? g.tops[0]; this.x = t.x; this.y = t.y; this.z = -0.6; }
+  setGame(g: Game) { this.game = g; this.prev.clear(); this.labels.clear(); this.sparks = []; const t = g.you ?? g.tops[0]; this.x = t.x; this.y = t.y; this.z = -0.6; }
   savePrev() { for (const t of this.game.tops) this.prev.set(t.id, [t.x, t.y, depth(t)]); }
   private at(t: Top, a: number): [number, number, number] {
     const p = this.prev.get(t.id), z = depth(t);
@@ -43,13 +46,19 @@ export class View {
     }
   }
 
-  /** Each tile look is painted once and copied from then on. */
-  private tile(floor: number, kind: Kind): HTMLCanvasElement {
-    const key = floor + kind, had = this.sprites.get(key);
-    if (had) return had;
-    const u = this.unit * this.dpr, [h, s, l] = GLAZE[floor], c = document.createElement('canvas');
-    c.width = Math.ceil(u * 2); c.height = Math.ceil(u * 2.4); this.sprites.set(key, c);
-    const x = c.getContext('2d')!; x.translate(c.width / 2, u * 1.05);
+  /** All the tile looks are painted up front into one sheet: copying from it is cheap, and nothing is built mid-round. */
+  private paintTiles() {
+    const u = this.unit * this.dpr;
+    this.cw = Math.ceil(u * 2); this.ch = Math.ceil(u * 2.4);
+    this.atlas.width = this.cw * KINDS.length; this.atlas.height = this.ch * FLOORS;
+    const x = this.atlas.getContext('2d')!;
+    for (let f = 0; f < FLOORS; f++) KINDS.forEach((k, i) => {
+      x.save(); x.beginPath(); x.rect(i * this.cw, f * this.ch, this.cw, this.ch); x.clip();
+      x.translate((i + 0.5) * this.cw, f * this.ch + u * 1.05); this.tile(x, f, k); x.restore();
+    });
+  }
+  private tile(x: CanvasRenderingContext2D, floor: number, kind: Kind) {
+    const u = this.unit * this.dpr, [h, s, l] = GLAZE[floor];
     const hex = (r: number, dy = 0) => { x.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; x.lineTo(Math.cos(a) * r * u, Math.sin(a) * r * u + dy); } x.closePath(); };
     const line = (pts: number[][]) => { x.beginPath(); for (const p of pts) for (let i = 0; i < p.length; i += 2) i ? x.lineTo(p[i] * u, p[i + 1] * u) : x.moveTo(p[i] * u, p[i + 1] * u); x.stroke(); };
     const light = kind === 'a' ? l : kind === 'b' ? l - 5 : kind === 'hot' ? Math.min(88, l + 20) : l - 2, sat = kind === 'hot' ? 95 : s;
@@ -70,11 +79,11 @@ export class View {
       x.strokeStyle = `hsl(${h} 90% 90% / 0.35)`; x.lineWidth = u * 0.05; line([[-0.55, -0.3, 0, -0.62, 0.28, -0.46]]);
       if (kind === 'b') { x.strokeStyle = `hsl(${h} 60% ${l - 18}% / 0.3)`; hex(0.36); x.stroke(); }
     }
-    return c;
   }
-  private blit(c: HTMLCanvasElement, sx: number, sy: number, s: number) {
+  private blit(floor: number, kind: Kind, sx: number, sy: number, s: number) {
     const k = s / this.unit / this.dpr, u = this.unit * this.dpr;
-    this.ctx.drawImage(c, sx - (c.width / 2) * k, sy - u * 1.05 * k, c.width * k, c.height * k);
+    const w = this.cw, h = this.ch;
+    this.ctx.drawImage(this.atlas, KINDS.indexOf(kind) * w, floor * h, w, h, sx - (w / 2) * k, sy - u * 1.05 * k, w * k, h * k);
   }
 
   draw(now: number, dt: number, focus: Top | null, alpha: number) {
@@ -104,7 +113,7 @@ export class View {
         const s = scale(z), sx = ox + (g.x[q.c] - this.x) * s, sy = oy + (g.y[q.c] - this.y) * s;
         if (sx < -s * 2 || sx > w + s * 2 || sy < -s * 2 || sy > h + s * 2) continue;
         ctx.globalAlpha = a * (f === FLOORS - 1 || q.weak ? 1 - q.t * 0.9 : 1);
-        this.blit(this.tile(f, q.weak ? 'patch' : 'hot'), sx, sy, s);
+        this.blit(f, q.weak ? 'patch' : 'hot', sx, sy, s);
       }
       for (const t of game.tops) if (t.alive && t.floor === f && t.fall >= 0) this.top(t, alpha, ox, oy, scale, fade, now);
       ctx.globalAlpha = 1;
@@ -120,10 +129,11 @@ export class View {
         if (tiles[c] === GONE) continue;
         let sx = ox + (g.x[c] - this.x) * s, sy = oy + (g.y[c] - this.y) * s;
         if (sx < -s * 1.2 || sx > w + s * 1.2 || sy < -s * 1.6 || sy > h + s * 1.2) continue;
+        if (f > 0 && this.hidden(f, sx - ox, sy - oy, s, fade)) continue;
         const hot = heat[c] > 0;
         if (hot) { sx += Math.sin(now * 55 + c) * s * 0.03; sy += s * 0.1 * (1 - Math.min(1, heat[c] / 0.6)); }
-        this.blit(this.tile(f, tiles[c] === PATCH ? 'patch' : hot ? 'hot' : g.ring[c] % 2 ? 'a' : 'b'), sx, sy, s);
-        if (hot && tiles[c] === PATCH) { ctx.globalAlpha = a * 0.4; this.blit(this.tile(f, 'hot'), sx, sy, s); ctx.globalAlpha = a; }
+        this.blit(f, tiles[c] === PATCH ? 'patch' : hot ? 'hot' : g.ring[c] % 2 ? 'a' : 'b', sx, sy, s);
+        if (hot && tiles[c] === PATCH) { ctx.globalAlpha = a * 0.4; this.blit(f, 'hot', sx, sy, s); ctx.globalAlpha = a; }
       }
       this.rail(s, ox, oy);
       // Where anyone dropping from above is about to land
@@ -136,12 +146,36 @@ export class View {
       for (const q of this.sparks) {
         if (q.z !== f) continue;
         ctx.globalAlpha = a * (q.life / q.max); ctx.fillStyle = q.color;
-        ctx.beginPath(); ctx.arc(ox + (q.x - this.x) * s, oy + (q.y - this.y) * s, q.size * s, 0, 7); ctx.fill();
+        const d = q.size * s * 1.8; ctx.fillRect(ox + (q.x - this.x) * s - d / 2, oy + (q.y - this.y) * s - d / 2, d, d);
       }
       const here = game.tops.filter(t => t.alive && t.floor === f && t.fall < 0).sort((p, q) => p.y - q.y);
       for (const t of here) this.top(t, alpha, ox, oy, scale, fade, now);
       ctx.globalAlpha = 1;
     }
+  }
+
+  /** Is this spot wholly behind standing tiles of the floor above? Then there's no need to draw it. */
+  private hidden(f: number, dx: number, dy: number, s: number, fade: (z: number) => number) {
+    if (fade(f - 1) < 1) return false;
+    const { g } = this.game, up = s / DEPTH, x = this.x + dx / up, y = this.y + dy / up, tiles = this.game.tiles[f - 1], heat = this.game.heat[f - 1];
+    for (let k = -1; k < 6; k++) {
+      const a = (k * Math.PI) / 3 + Math.PI / 6, r = k < 0 ? 0 : 1, c = g.at(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      if (c < 0 || tiles[c] === GONE || heat[c] > 0) return false;
+    }
+    return true;
+  }
+  /** A name, outlined, drawn once and reused: outlined text is slow to draw every frame. */
+  private label(t: Top) {
+    let c = this.labels.get(t.name);
+    if (c) return c;
+    const px = Math.round(Math.max(11, this.unit * 0.36) * this.dpr), font = `700 ${px}px system-ui, sans-serif`;
+    c = document.createElement('canvas');
+    let x = c.getContext('2d')!; x.font = font;
+    c.width = Math.ceil(x.measureText(t.name).width + 8 * this.dpr); c.height = Math.ceil(px * 1.5);
+    x = c.getContext('2d')!; x.font = font; x.textAlign = 'center'; x.lineJoin = 'round'; x.lineWidth = 3 * this.dpr; x.strokeStyle = 'rgba(30,16,60,0.75)';
+    x.strokeText(t.name, c.width / 2, px * 1.1); x.fillStyle = t.you ? '#fff' : `hsl(${t.hue} 90% 88%)`; x.fillText(t.name, c.width / 2, px * 1.1);
+    this.labels.set(t.name, c);
+    return c;
   }
 
   private rail(s: number, ox: number, oy: number) {
@@ -177,9 +211,8 @@ export class View {
     ctx.fillRect(-r * 0.12, -r * 0.95, r * 0.24, r * 0.4); ctx.beginPath(); ctx.arc(0, -r * 0.97, r * 0.17, 0, 7); ctx.fill();
     ctx.restore();
     if (!down && z - this.z < 0.5) {
-      ctx.font = `700 ${Math.round(Math.max(11, s * 0.36))}px system-ui, sans-serif`; ctx.textAlign = 'center';
-      ctx.globalAlpha = a; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(30,16,60,0.75)'; ctx.lineJoin = 'round';
-      ctx.strokeText(t.name, sx, sy - r * 1.55 - up); ctx.fillStyle = t.you ? '#fff' : `hsl(${t.hue} 90% 88%)`; ctx.fillText(t.name, sx, sy - r * 1.55 - up);
+      const n = this.label(t), lw = n.width / this.dpr, lh = n.height / this.dpr;
+      ctx.globalAlpha = a; ctx.drawImage(n, sx - lw / 2, sy - r * 1.55 - up - lh * 0.73, lw, lh);
     }
     ctx.globalAlpha = 1;
   }

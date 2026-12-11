@@ -13,7 +13,7 @@ A quick last-one-standing game against bots. You're a spinning top on a tower of
 - **Hop** to clear about two tiles. It needs a couple of seconds to recover.
 - Tops bump each other, and landing beside someone knocks them back.
 - From 50 seconds the edges start dropping, so a round always ends.
-- Easy, Normal and Hard change how well the bots look ahead. They never get extra speed or different rules.
+- Easy, Normal and Hard change how well the bots look ahead and how often they freeze when holes close in. They never get extra speed or different rules.
 
 **Controls:** drag anywhere plus the Hop button on a phone; mouse, arrow keys or WASD plus Space or click on desktop. P or Esc pauses.
 
