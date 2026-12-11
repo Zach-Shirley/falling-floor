@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#2a2350" />
+    <meta name="description" content="Spin across a tower of glazed tiles that drop after you touch them. Be the last top spinning." />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="./icon-192.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <title>Falling Floor</title>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <div id="hud" hidden>
+      <div id="stat"><b id="left"></b><span id="floor"></span></div>
+      <ol id="board"></ol>
+      <div id="corner"><button id="pause" class="round" type="button" aria-label="Pause">❚❚</button><button id="mute" class="round" type="button" aria-label="Mute">🔊</button></div>
+      <button id="hop" type="button" aria-label="Hop"><b>Hop</b><small>Space</small></button>
+      <button id="again2" class="btn main" type="button" hidden>Play again</button>
+    </div>
+    <div id="hint" hidden></div>
+    <div id="toast"></div>
+    <div id="count"></div>
+    <div id="stick" hidden><i id="knob"></i></div>
+
+    <section id="menu" class="screen">
+      <div class="card">
+        <h1><span>Falling</span> Floor</h1>
+        <p class="lead">Every tile drops after you touch it. Be the last top spinning.</p>
+        <button id="play" class="btn main" type="button">Play</button>
+        <div class="seg" id="levels" role="group" aria-label="Bots"><button type="button" data-l="easy">Easy</button><button type="button" data-l="normal">Normal</button><button type="button" data-l="hard">Hard</button></div>
+        <div id="colors" role="group" aria-label="Your colour"></div>
+        <ul class="tips">
+          <li><b>Keep moving.</b> Stand still and you drop.</li>
+          <li><b>Hop</b> over holes: <span class="t">the Hop button</span><span class="k">Space or click</span>.</li>
+          <li><b class="gold">Gold-mended tiles:</b> a tile that drops fills the hole below it. They're brittle.</li>
+        </ul>
+        <div class="pair"><button class="btn small" data-m="music" type="button"></button><button class="btn small" data-m="sfx" type="button"></button></div>
+        <p id="record"></p>
+      </div>
+    </section>
+    <section id="paused" class="screen" hidden>
+      <div class="card"><h2>Paused</h2><button id="resume" class="btn main" type="button">Keep going</button>
+        <div class="pair"><button class="btn small" data-m="music" type="button"></button><button class="btn small" data-m="sfx" type="button"></button></div>
+        <button id="quit" class="btn" type="button">Leave round</button></div>
+    </section>
+    <section id="over" class="screen clear" hidden>
+      <div class="card"><p id="o-why"></p><h2 id="o-title"></h2>
+        <div class="nums"><div><b id="o-time"></b><span>lasted</span></div><div><b id="o-tiles"></b><span>tiles dropped</span></div><div><b id="o-streak"></b><span>win streak</span></div></div>
+        <button id="again" class="btn main" type="button">Play again</button>
+        <div class="pair"><button id="watch" class="btn small" type="button">Watch the rest</button><button id="to-menu" class="btn small" type="button">Menu</button></div></div>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
