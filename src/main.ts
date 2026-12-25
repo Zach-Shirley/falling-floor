@@ -98,7 +98,7 @@ addEventListener('keydown', e => {
   }
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => keys.clear());
+addEventListener('blur', () => { keys.clear(); if (state === 'play' || state === 'watch') pause(); }); // every round is against bots, so leaving the window pauses it
 $('scene').addEventListener('pointerdown', e => {
   audio.unlock();
   if (state !== 'play') return;
