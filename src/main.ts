@@ -41,6 +41,7 @@ function start() {
   $('hint').textContent = coarse() ? 'Drag anywhere to steer. Keep moving!' : 'Steer with the mouse, arrow keys or W A S D. Keep moving!';
 }
 function menu() {
+  if (state === 'paused' && beforePause === 'play' && game.time >= 0) { save.rounds++; save.streak = 0; persist(); } // leaving a started round is a loss
   runId++; game = make(false); view.setGame(game); follow = null; state = 'menu'; audio.quiet(false);
   $('hud').hidden = true; $('hint').hidden = true; $('count').textContent = ''; clearInput(); paintMenu(); show('menu');
 }
@@ -63,7 +64,12 @@ function finish() {
   $('o-time').textContent = clock(y.outAt); $('o-tiles').textContent = String(y.dropped); $('o-streak').textContent = String(save.streak);
   $('watch').hidden = game.over; $('hop').hidden = true; $('hint').hidden = true;
   const run = runId;
-  setTimeout(() => { if (run === runId && state === 'over') show('over'); }, won ? 1300 : 350);
+  setTimeout(() => { if (run !== runId || state !== 'over') return;
+    show('over');
+    // a click still meant for hopping shouldn't skip the result
+    $('over').style.pointerEvents = 'none';
+    setTimeout(() => { $('over').style.pointerEvents = ''; }, 600);
+  }, won ? 1300 : 350);
 }
 
 // ---------- input ----------
