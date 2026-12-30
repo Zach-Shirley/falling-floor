@@ -4,10 +4,10 @@
 import type { Game, Level, Top } from './game';
 import { FLOORS, HOP_SPEED, HOP_TIME } from './game';
 
-export const LEVELS: Record<Level, { look: number; noise: number; hop: number; ahead: number; freeze: number }> = {
-  easy: { look: 0.36, noise: 9, hop: 0.35, ahead: 8, freeze: 0.09 },
-  normal: { look: 0.26, noise: 6, hop: 0.7, ahead: 12, freeze: 0.045 },
-  hard: { look: 0.08, noise: 0.8, hop: 1, ahead: 45, freeze: 0 },
+export const LEVELS: Record<Level, { look: number; noise: number; hop: number; ahead: number; freeze: number; charm: number }> = {
+  easy: { charm: 0.3, look: 0.36, noise: 9, hop: 0.35, ahead: 8, freeze: 0.09 },
+  normal: { charm: 2.5, look: 0.26, noise: 6, hop: 0.7, ahead: 12, freeze: 0.045 },
+  hard: { charm: 5, look: 0.08, noise: 0.8, hop: 1, ahead: 45, freeze: 0 },
 };
 export interface Brain { l: (typeof LEVELS)[Level]; wait: number; goal: number; from: number; frozen: number }
 export function makeBrain(level: Level, rng: () => number): Brain {
@@ -89,6 +89,8 @@ function rate(game: Game, t: Top, n: number): number {
   s -= open * 0.35; // hug the holes: it wastes less floor
   const dx = g.x[n] - t.x, dy = g.y[n] - t.y, d = Math.hypot(dx, dy) || 1, v = Math.hypot(t.vx, t.vy);
   if (v > 1) s += ((dx * t.vx + dy * t.vy) / (d * v)) * 1.2;
+  // a charm close by is worth a detour
+  for (const q of game.charms) if (q.floor === f) { const far = Math.hypot(g.x[q.c] - g.x[n], g.y[q.c] - g.y[n]); if (far < 8) s += b.l.charm * (1 - far / 8) * 2; }
   if (g.ring[n] >= game.edge - 1) s -= 6; // the rim is going
   for (const o of game.tops) if (o !== t && o.alive && o.floor === f && Math.hypot(o.x - g.x[n], o.y - g.y[n]) < 1.6) s -= 2.5;
   return s;

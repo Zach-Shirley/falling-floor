@@ -61,6 +61,10 @@ export const slip = () => go(t => tone(620, t, 0.6, 'sine', 0.22, sfxBus, 130));
 export const land = () => go(t => { tone(150, t, 0.18, 'sine', 0.5, sfxBus, 55); noise(t, 0.12, 0.25, 900, sfxBus); });
 export const bump = () => go(t => { tone(880, t, 0.1, 'triangle', 0.2, sfxBus, 640); noise(t, 0.05, 0.2, 3000, sfxBus); });
 export const patch = () => go(t => { tone(mtof(81), t, 0.3, 'sine', 0.1, sfxBus); tone(mtof(88), t + 0.06, 0.4, 'sine', 0.08, sfxBus); });
+export const charm = (kind: 'feather' | 'hammer' | 'gold') => go(t => {
+  if (kind === 'hammer') { tone(110, t, 0.3, 'sine', 0.5, sfxBus, 45); noise(t, 0.25, 0.35, 500, sfxBus); }
+  else (kind === 'feather' ? [74, 79, 86] : [74, 78, 81, 86]).forEach((m, i) => tone(mtof(m), t + i * 0.07, 0.3, 'sine', 0.14, sfxBus));
+});
 export const edge = () => go(t => { tone(70, t, 0.7, 'sawtooth', 0.12, sfxBus, 45); noise(t, 0.5, 0.2, 300, sfxBus); });
 export const count = (last: boolean) => go(t => tone(mtof(last ? 81 : 69), t, last ? 0.4 : 0.15, 'triangle', 0.25, sfxBus));
 export const out = () => go(t => [69, 65, 62, 57].forEach((m, i) => tone(mtof(m), t + i * 0.12, 0.3, 'triangle', 0.2, sfxBus)));

@@ -1,6 +1,6 @@
 // Looks straight down the tower: lower floors shrink toward the middle of the screen, so whatever shows through a
 // hole is what you'd land on. Glazed tiles; a patched tile is mended with gold.
-import { FLOORS, GONE, HOP_TIME, HOP_WAIT, PATCH, type Game, type Top } from './game';
+import { FLOAT, FLOORS, GONE, MEND, REACH, type Charm, HOP_TIME, HOP_WAIT, PATCH, type Game, type Top } from './game';
 
 const GLAZE: [number, number, number][] = [[14, 78, 66], [40, 82, 62], [168, 48, 48], [222, 56, 56]]; // coral, honey, jade, blue
 const DEPTH = 0.78; // each floor down is this much smaller
@@ -31,7 +31,7 @@ export class View {
     g.addColorStop(0, '#2a2350'); g.addColorStop(0.55, '#4b3470'); g.addColorStop(1, '#23395e');
     c.fillStyle = g; c.fillRect(0, 0, 64, 128);
   }
-  setGame(g: Game) { this.game = g; this.prev.clear(); this.labels.clear(); this.sparks = []; const t = g.you ?? g.tops[0]; this.x = t.x; this.y = t.y; this.z = -0.6; }
+  setGame(g: Game) { this.game = g; this.prev.clear(); this.labels.clear(); this.sparks = []; this.waves = []; const t = g.you ?? g.tops[0]; this.x = t.x; this.y = t.y; this.z = -0.6; }
   savePrev() { for (const t of this.game.tops) this.prev.set(t.id, [t.x, t.y, depth(t)]); }
   private at(t: Top, a: number): [number, number, number] {
     const p = this.prev.get(t.id), z = depth(t);
@@ -100,6 +100,8 @@ export class View {
     ctx.drawImage(this.sky, 0, 0, w, h);
     for (const q of this.sparks) { q.life -= dt; q.x += q.vx * dt; q.y += q.vy * dt; }
     this.sparks = this.sparks.filter(q => q.life > 0);
+    for (const q of this.waves) q.t += dt;
+    this.waves = this.waves.filter(q => q.t < 0.5);
     const scale = (z: number) => this.unit * DEPTH ** (z - this.z);
     // Floors behind the camera fade out fast, so a drop feels like diving through.
     const fade = (z: number) => Math.max(0, Math.min(1, 1 - (this.z - z) * 2.2));
@@ -136,6 +138,11 @@ export class View {
         if (hot && tiles[c] === PATCH) { ctx.globalAlpha = a * 0.4; this.blit(f, 'hot', sx, sy, s); ctx.globalAlpha = a; }
       }
       this.rail(s, ox, oy);
+      for (const q of game.charms) if (q.floor === f) {
+        const sx = ox + (g.x[q.c] - this.x) * s, sy = oy + (g.y[q.c] - this.y) * s;
+        if (sx > -s && sx < w + s && sy > -s && sy < h + s * 2 && !(f > 0 && this.hidden(f, sx - ox, sy - oy, s, fade))) this.charm(q.kind, sx, sy, s, now);
+      }
+      for (const q of this.waves) if (q.z === f) { ctx.globalAlpha = a * (1 - q.t / 0.5); ctx.strokeStyle = `hsl(${q.hue} 95% 70%)`; ctx.lineWidth = s * 0.16; ctx.beginPath(); ctx.arc(ox + (q.x - this.x) * s, oy + (q.y - this.y) * s, q.r * s * (0.2 + 0.8 * Math.sqrt(q.t / 0.5)), 0, 7); ctx.stroke(); ctx.globalAlpha = a; }
       // Where anyone dropping from above is about to land
       for (const t of game.tops) {
         if (!t.alive || t.fall < 0 || t.floor !== f - 1) continue;
@@ -178,6 +185,22 @@ export class View {
     return c;
   }
 
+  waves: { x: number; y: number; z: number; t: number; r: number; hue: number }[] = []; // rings that spread when a charm goes off
+  wave(x: number, y: number, z: number, kind: Charm) { this.waves.push({ x, y, z, t: 0, r: kind === 'hammer' ? REACH + 0.3 : kind === 'gold' ? MEND : 1.6, hue: kind === 'hammer' ? 10 : kind === 'gold' ? 45 : 195 }); }
+
+  /** A bobbing token over its tile. */
+  private charm(kind: Charm, sx: number, sy: number, s: number, now: number) {
+    const { ctx } = this, r = s * 0.5, y = sy - s * (0.42 + 0.07 * Math.sin(now * 3.5 + sx * 0.01));
+    ctx.fillStyle = 'rgba(20,10,40,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + r * 0.2, r * 0.7, r * 0.34, 0, 0, 7); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, y, r * 1.08, 0, 7); ctx.fill();
+    ctx.fillStyle = kind === 'feather' ? '#2f9fd0' : kind === 'hammer' ? '#d8432f' : '#e0a21a'; ctx.beginPath(); ctx.arc(sx, y, r * 0.92, 0, 7); ctx.fill();
+    ctx.save(); ctx.translate(sx, y); ctx.scale(r, r); ctx.fillStyle = ctx.strokeStyle = '#fff'; ctx.lineCap = ctx.lineJoin = 'round';
+    if (kind === 'feather') { ctx.rotate(0.6); ctx.beginPath(); ctx.moveTo(0, -0.66); ctx.quadraticCurveTo(0.46, -0.1, 0.06, 0.4); ctx.lineTo(-0.06, 0.4); ctx.quadraticCurveTo(-0.46, -0.1, 0, -0.66); ctx.fill(); ctx.lineWidth = 0.12; ctx.beginPath(); ctx.moveTo(0, 0.3); ctx.lineTo(0, 0.68); ctx.stroke(); }
+    else if (kind === 'hammer') { ctx.rotate(0.6); ctx.fillRect(-0.44, -0.56, 0.88, 0.4); ctx.fillRect(-0.09, -0.3, 0.18, 0.94); }
+    else { ctx.lineWidth = 0.17; ctx.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 6 + (k * Math.PI) / 3; ctx.lineTo(Math.cos(a) * 0.56, Math.sin(a) * 0.56); } ctx.closePath(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-0.22, 0); ctx.lineTo(0.22, 0); ctx.moveTo(0, -0.22); ctx.lineTo(0, 0.22); ctx.stroke(); }
+    ctx.restore();
+  }
+
   private rail(s: number, ox: number, oy: number) {
     const { ctx } = this, r = (this.game.g.R * 1.5 + 1.15) / Math.cos(Math.PI / 6);
     ctx.beginPath();
@@ -191,7 +214,7 @@ export class View {
     if (a <= 0) return;
     const s = scale(z), sx = ox + (x - this.x) * s, sy = oy + (y - this.y) * s;
     if (sx < -60 || sx > this.w + 60 || sy < -60 || sy > this.h + 60) return;
-    const air = t.hop > 0 ? Math.sin((1 - t.hop / HOP_TIME) * Math.PI) : 0, r = s * 0.5, up = air * s * 1.1, down = t.fall >= 0;
+    const air = t.hop > 0 ? Math.sin((1 - t.hop / HOP_TIME) * Math.PI) : t.float > 0 ? Math.min(0.6, t.float * 1.5, (FLOAT - t.float) * 3) + Math.sin(now * 5) * 0.05 : 0, r = s * 0.5, up = air * s * 1.1, down = t.fall >= 0;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(sx, sy);
     if (!down) {
       ctx.fillStyle = 'rgba(20,10,40,0.4)'; ctx.beginPath(); ctx.ellipse(0, r * 0.35, r * (1 - air * 0.3), r * 0.5 * (1 - air * 0.3), 0, 0, 7); ctx.fill();
@@ -200,6 +223,9 @@ export class View {
         ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.beginPath(); ctx.ellipse(0, r * 0.35, r * 1.3, r * 0.75, 0, 0, 7); ctx.stroke();
         if (t.hopWait > 0) { ctx.strokeStyle = 'rgba(40,20,70,0.8)'; ctx.beginPath(); ctx.ellipse(0, r * 0.35, r * 1.3, r * 0.75, 0, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * t.hopWait) / HOP_WAIT); ctx.stroke(); }
       }
+    }
+    if (t.float > 0 && !(t.float < 0.9 && Math.sin(now * 26) < 0)) { // the feather's ring, running down
+      ctx.strokeStyle = '#9fe6ff'; ctx.lineWidth = Math.max(2, s * 0.09); ctx.beginPath(); ctx.ellipse(0, -up - r * 0.3, r * 1.45, r * 1.2, 0, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (t.float / FLOAT)); ctx.stroke();
     }
     ctx.translate(0, -up); ctx.rotate(t.vx * 0.035 + (down ? Math.sin(now * 18) * 0.3 : Math.sin(now * 9 + t.id) * 0.05));
     ctx.fillStyle = '#e9d8b4'; ctx.beginPath(); ctx.moveTo(-r * 0.25, 0); ctx.lineTo(0, r * 0.5); ctx.lineTo(r * 0.25, 0); ctx.fill();

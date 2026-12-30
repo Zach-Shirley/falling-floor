@@ -188,6 +188,14 @@ function events() {
     } else if (e.t === 'out') {
       if (game.tops[e.id].you) finish();
       else if (loud) { audio.rival(); if (state === 'play' && game.left > 1) toast(`${game.tops[e.id].name} is out · ${game.left} left`); }
+    } else if (e.t === 'charm') {
+      const t = game.tops[e.id];
+      if (e.kind === 'hammer') for (const id of e.hit) { const o = game.tops[id]; if (seen(o.floor)) { view.wave(o.x, o.y, o.floor, 'hammer'); view.burst(o.x, o.y, o.floor, 12, 14, 5, 70); } }
+      if (seen(e.floor)) { if (e.kind !== 'hammer') view.wave(t.x, t.y, e.floor, e.kind); view.burst(t.x, t.y, e.floor, e.kind === 'hammer' ? 12 : e.kind === 'gold' ? 45 : 195, 16, 5, 75); }
+      const struck = e.hit.some(id => game.tops[id].you);
+      if (loud && (t.you || struck || (e.floor === view.game.you?.floor && Math.hypot(t.x - view.x, t.y - view.y) < 6))) { audio.charm(e.kind); if (struck) view.shake = Math.max(view.shake, 8); }
+      if (struck && state === 'play') toast(`${t.name}'s hammer! Run!`);
+      if (t.you && state === 'play') toast(e.kind === 'feather' ? 'Feather: float over holes!' : e.kind === 'hammer' ? (e.hit.length ? `Hammer: cracked ${e.hit.length === 1 ? game.tops[e.hit[0]].name + '\'s floor' : e.hit.length + ' rivals\' floors'}!` : 'Hammer: nobody near') : 'Mender: floor good as new!');
     } else if (e.t === 'edge') {
       if (loud) { audio.edge(); view.shake = 6; if (e.ring === g.R) toast('⚠ The edges are dropping!'); }
     } else if (e.t === 'over') {
@@ -207,6 +215,7 @@ function teach(floor = 0) {
   if (save.rounds >= 3) return;
   if (floor > 0 && floor < FLOORS - 1 && lesson < 3) { lesson = 3; say('You\'re still in! Only falling off floor 4 knocks you out.'); }
   else if (lesson === 0 && game.time > 3) { lesson = 1; say(coarse() ? 'Tiles drop behind you. Tap Hop to jump a gap.' : 'Tiles drop behind you. Space or click hops a gap.'); }
+  else if (lesson === 1 && game.time - lessonAt > 5) { lesson = 2; say('Run over a charm to use it. The others want them too!'); }
   else if (lesson > 0 && game.time - lessonAt > 5) $('hint').hidden = true;
 }
 function say(s: string) { const h = $('hint'); h.textContent = s; h.hidden = false; lessonAt = game.time; }

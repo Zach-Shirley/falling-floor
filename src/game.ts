@@ -10,6 +10,13 @@ export const FALL = 0.75; // seconds to drop one floor, for tops and tiles alike
 export const EDGE_AT = 50, EDGE_EVERY = 3.2; // when the rims start to go, and the gap between rings
 export const BODY = 0.5; // collision radius
 
+// Charms sit on tiles. Whoever reaches one first gets it, bots included, and it works at once.
+export type Charm = 'feather' | 'hammer' | 'gold';
+export const CHARMS: Charm[] = ['feather', 'hammer', 'gold'];
+export const FLOAT = 3; // seconds the feather keeps you up
+export const CHARM_AT = 0.5, CHARM_EVERY = 1.6, CHARMS_PER_FLOOR = 4; // the first one, and the gap between them
+export const REACH = 1.9, THROW = 13, MEND = 4.6; // the hammer cracks tiles this near each of the 3 closest rivals within THROW; the mender's reach
+
 export const GONE = 0, SOLID = 1, PATCH = 2;
 export type Level = 'easy' | 'normal' | 'hard';
 
@@ -18,6 +25,7 @@ export interface Top {
   x: number; y: number; vx: number; vy: number;
   dirX: number; dirY: number; // wanted direction, length 0..1
   floor: number; fall: number; // fall: -1 on a floor, else 0..1 on the way to the next
+  float: number; // seconds of feather left: no weight, so tiles hold and holes don't matter
   hop: number; hopWait: number; // hop: seconds left in the air
   alive: boolean; place: number; outAt: number; dropped: number;
   brain: Brain | null;
@@ -25,7 +33,8 @@ export interface Top {
 export type Ev =
   | { t: 'drop'; floor: number; c: number } | { t: 'patch'; floor: number; c: number } | { t: 'smash'; floor: number; c: number }
   | { t: 'touch'; floor: number; c: number; id: number } | { t: 'slip'; id: number } | { t: 'land'; id: number; floor: number }
-  | { t: 'hop'; id: number } | { t: 'bump'; id: number; other: number; power: number } | { t: 'out'; id: number; place: number } | { t: 'edge'; ring: number } | { t: 'over' };
+  | { t: 'hop'; id: number } | { t: 'bump'; id: number; other: number; power: number } | { t: 'out'; id: number; place: number } | { t: 'edge'; ring: number } | { t: 'over' }
+  | { t: 'charm'; id: number; kind: Charm; floor: number; c: number; hit: number[] };
 
 export interface Options { seed?: number; level?: Level; bots?: number; names?: string[]; hues?: number[]; player?: { name: string; hue: number } | null }
 
@@ -40,6 +49,8 @@ export class Game {
   hot: { floor: number; c: number }[] = []; // the tiles with heat
   falling: { floor: number; c: number; t: number; weak: boolean }[] = [];
   tops: Top[] = [];
+  charms: { floor: number; c: number; kind: Charm }[] = [];
+  private charmIn = CHARM_AT; private charmBag: Charm[] = [];
   you: Top | null = null;
   time = -2.4; // counts up to 0: nobody moves and nothing crumbles yet
   over = false;
@@ -53,7 +64,7 @@ export class Game {
     const bots = o.bots ?? PLAYERS - 1, total = bots + (o.player ? 1 : 0), spin = this.rng() * 7;
     const add = (name: string, hue: number, you: boolean) => {
       const i = this.tops.length, a = spin + (i / total) * Math.PI * 2;
-      const t: Top = { id: i, name, hue, you, x: Math.cos(a) * (RADIUS + 0.5), y: Math.sin(a) * (RADIUS + 0.5), vx: 0, vy: 0, dirX: 0, dirY: 0, floor: 0, fall: -1, hop: 0, hopWait: 0, alive: true, place: 0, outAt: 0, dropped: 0, brain: you ? null : makeBrain(o.level ?? 'normal', this.rng) };
+      const t: Top = { id: i, name, hue, you, x: Math.cos(a) * (RADIUS + 0.5), y: Math.sin(a) * (RADIUS + 0.5), vx: 0, vy: 0, dirX: 0, dirY: 0, floor: 0, fall: -1, float: 0, hop: 0, hopWait: 0, alive: true, place: 0, outAt: 0, dropped: 0, brain: you ? null : makeBrain(o.level ?? 'normal', this.rng) };
       this.tops.push(t); if (you) this.you = t;
     };
     if (o.player) add(o.player.name, o.player.hue, true);
@@ -97,12 +108,16 @@ export class Game {
       for (let c = 0; c < this.g.n; c++) if (this.g.ring[c] >= this.edge) for (let f = 0; f < FLOORS; f++) this.touch(f, c);
       this.events.push({ t: 'edge', ring: this.edge });
     }
+    if ((this.charmIn -= dt) <= 0) { this.charmIn = CHARM_EVERY; this.placeCharm(); }
     for (let i = this.hot.length - 1; i >= 0; i--) {
       const { floor, c } = this.hot[i], heat = this.heat[floor], tiles = this.tiles[floor];
       if ((heat[c] -= dt) > 0) continue;
       heat[c] = 0; this.hot.splice(i, 1);
       this.falling.push({ floor, c, t: 0, weak: tiles[c] === PATCH });
       tiles[c] = GONE;
+      // a charm on a dropping tile rides it down to the next floor
+      const ch = this.charms.findIndex(q => q.floor === floor && q.c === c);
+      if (ch >= 0) { const q = this.charms[ch]; if (floor + 1 < FLOORS && !this.charms.some(o => o.floor === floor + 1 && o.c === c)) q.floor++; else this.charms.splice(ch, 1); }
       this.events.push({ t: 'drop', floor, c });
     }
     for (let i = this.falling.length - 1; i >= 0; i--) {
@@ -126,7 +141,8 @@ export class Game {
         if (this.solid(t.floor, c)) { this.events.push({ t: 'land', id: t.id, floor: t.floor }); this.touch(t.floor, c, t.id); this.shove(t); }
         else t.fall = 0; // through another hole
       }
-      if (t.fall < 0 && t.hop <= 0) {
+      if (t.fall < 0 && t.hop <= 0) this.grab(t);
+      if (t.fall < 0 && t.hop <= 0 && t.float <= 0) {
         const c = this.g.at(t.x, t.y);
         if (this.solid(t.floor, c)) this.touch(t.floor, c, t.id);
         else { t.fall = 0; this.events.push({ t: 'slip', id: t.id }); }
@@ -144,7 +160,42 @@ export class Game {
     }
   }
 
+  private placeCharm() {
+    // on a floor people are on, on a tile nobody has touched, not under anyone's nose
+    const floors = [...new Set(this.tops.filter(t => t.alive && t.fall < 0).map(t => t.floor))].filter(f => this.charms.filter(q => q.floor === f).length < CHARMS_PER_FLOOR);
+    if (!floors.length) return;
+    const f = floors[Math.floor(this.rng() * floors.length)], spots: number[] = [];
+    for (let c = 0; c < this.g.n; c++) if (this.solid(f, c) && !this.heat[f][c] && this.g.ring[c] < Math.min(this.edge, RADIUS) - 1 && !this.tops.some(t => t.alive && t.floor === f && Math.hypot(t.x - this.g.x[c], t.y - this.g.y[c]) < 3.5) && !this.charms.some(q => q.floor === f && Math.hypot(this.g.x[q.c] - this.g.x[c], this.g.y[q.c] - this.g.y[c]) < 5)) spots.push(c);
+    if (!spots.length) return;
+    if (!this.charmBag.length) this.charmBag = CHARMS.slice().sort(() => this.rng() - 0.5);
+    this.charms.push({ floor: f, c: spots[Math.floor(this.rng() * spots.length)], kind: this.charmBag.pop()! });
+  }
+  private grab(t: Top) {
+    const { g } = this, i = this.charms.findIndex(q => q.floor === t.floor && Math.hypot(g.x[q.c] - t.x, g.y[q.c] - t.y) < 1);
+    if (i < 0) return;
+    const { kind, c } = this.charms[i]; this.charms.splice(i, 1);
+    const hit: number[] = [];
+    if (kind === 'feather') t.float = FLOAT;
+    else if (kind === 'hammer') {
+      const away = (o: Top) => Math.hypot(o.x - t.x, o.y - t.y);
+      const all = this.tops.filter(o => o !== t && o.alive && o.fall < 0 && o.float <= 0), near = all.filter(o => o.floor === t.floor && away(o) < THROW);
+      // nobody close on this floor: it reaches rivals on the others
+      for (const o of (near.length ? near : all).sort((a, b) => away(a) - away(b)).slice(0, 3)) {
+        hit.push(o.id);
+        for (let k = 0; k < g.n; k++) if (Math.hypot(g.x[k] - o.x, g.y[k] - o.y) < REACH) this.touch(o.floor, k, -1);
+      }
+    }
+    else for (let k = 0; k < g.n; k++) {
+      const d = Math.hypot(g.x[k] - t.x, g.y[k] - t.y);
+      if (d < MEND && g.ring[k] < this.edge && (this.tiles[t.floor][k] === GONE || this.heat[t.floor][k] > 0)) {
+        this.tiles[t.floor][k] = SOLID; this.heat[t.floor][k] = 0; this.hot = this.hot.filter(h => h.floor !== t.floor || h.c !== k);
+      }
+    }
+    this.events.push({ t: 'charm', id: t.id, kind, floor: t.floor, c, hit });
+  }
+
   private move(t: Top, dt: number) {
+    t.float = t.fall >= 0 ? 0 : Math.max(0, t.float - dt);
     t.hopWait = Math.max(0, t.hopWait - dt);
     if (t.hop > 0) t.hop = Math.max(0, t.hop - dt);
     else {
@@ -164,7 +215,7 @@ export class Game {
   /** Landing next to someone knocks them back. */
   private shove(t: Top) {
     for (const o of this.tops) {
-      if (o === t || !o.alive || o.floor !== t.floor || o.fall >= 0 || o.hop > 0) continue;
+      if (o === t || !o.alive || o.floor !== t.floor || o.fall >= 0 || o.hop > 0 || o.float > 0) continue;
       const dx = o.x - t.x, dy = o.y - t.y, d = Math.hypot(dx, dy);
       if (d > 2.2) continue;
       const p = 7 * (1 - d / 3); o.vx += (dx / (d || 1)) * p; o.vy += (dy / (d || 1)) * p;
@@ -176,7 +227,7 @@ export class Game {
     const ts = this.tops;
     for (let i = 0; i < ts.length; i++) for (let j = i + 1; j < ts.length; j++) {
       const a = ts[i], b = ts[j];
-      if (!a.alive || !b.alive || a.floor !== b.floor || a.fall >= 0 || b.fall >= 0 || a.hop > 0 || b.hop > 0) continue;
+      if (!a.alive || !b.alive || a.floor !== b.floor || a.fall >= 0 || b.fall >= 0 || a.hop > 0 || b.hop > 0 || a.float > 0 || b.float > 0) continue;
       let dx = b.x - a.x, dy = b.y - a.y; const d = Math.hypot(dx, dy);
       if (d >= BODY * 2) continue;
       if (d < 1e-6) { dx = 1; dy = 0; } else { dx /= d; dy /= d; }
