@@ -19,7 +19,7 @@ const HUES = [...MINE, 28, 95, 185, 250, 315];
 const shuffle = <T>(a: T[]) => { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 type State = 'menu' | 'play' | 'paused' | 'over' | 'watch';
-let state: State = 'menu', beforePause: State = 'play', follow: Top | null = null, runId = 0, seenPatch = false, lastCount = 9, hopWas = 0, hudAt = 0, lesson = 0, lessonAt = 0;
+let state: State = 'menu', beforePause: State = 'play', follow: Top | null = null, runId = 0, seenPatch = false, lastCount = 9, hopWas = 0, hudAt = 0, lesson = 0, lessonAt = 0, fell = false;
 let last = performance.now(), acc = 0;
 let game = make(false);
 const view = new View($<HTMLCanvasElement>('scene'), game);
@@ -37,7 +37,7 @@ function start() {
   runId++; game = make(true); view.setGame(game); follow = game.you; state = 'play'; acc = 0; seenPatch = false; lastCount = 9; hopWas = 0; clearInput();
   $('hud').hidden = false; $('hop').hidden = false; shown = undefined; $('again2').hidden = true; show(null);
   $('hint').hidden = save.rounds >= 3;
-  lesson = 0; lessonAt = 0;
+  lesson = 0; lessonAt = 0; fell = false;
   $('hint').textContent = coarse() ? 'Drag anywhere to steer. Keep moving!' : 'Steer with the mouse, arrow keys or W A S D. Keep moving!';
 }
 function menu() {
@@ -52,6 +52,7 @@ const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function toast(s: string) { const t = $('toast'); t.textContent = s; t.classList.remove('on'); void t.offsetWidth; t.classList.add('on'); }
 
+const TIPS = ['hop just before a gap, not over it.', 'stay near the middle. The edges run out of floor first.', 'a feather can catch you just as you start to fall.', 'keep turning. Leave yourself a way back.', 'you carry one charm. Picking up another sets off the first.', 'Easy has slower rivals.'];
 function finish() {
   if (state !== 'play') return;
   const y = game.you!; state = 'over'; clearInput(); save.rounds++;
@@ -60,7 +61,7 @@ function finish() {
   else { save.streak = 0; audio.out(); }
   persist();
   $('o-title').textContent = won ? (shared ? '🏆 Shared win!' : '🏆 Last one spinning!') : `${ord(y.place)} of ${PLAYERS}`;
-  $('o-why').textContent = won ? `You beat the ${save.level} bots` : y.place <= 3 ? 'So close!' : 'You ran out of floor';
+  $('o-why').textContent = won ? `You beat the ${save.level} bots` : y.place <= 3 ? 'So close!' : save.rounds <= 6 ? `Tip: ${TIPS[(save.rounds - 1) % TIPS.length]}` : 'You ran out of floor';
   $('o-time').textContent = clock(y.outAt); $('o-tiles').textContent = String(y.dropped); $('o-streak').textContent = String(save.streak);
   $('watch').hidden = game.over; $('hop').hidden = true; $('use').hidden = true; $('hint').hidden = true;
   const run = runId;
@@ -233,7 +234,8 @@ function set(id: string, s: string) { const e = $(id); if (e.textContent !== s) 
 /** The first three rounds explain themselves, one line at a time. */
 function teach(floor = 0) {
   if (save.rounds >= 3) return;
-  if (floor > 0 && floor < FLOORS - 1 && lesson < 3) { lesson = 3; say('You\'re still in! Only falling off floor 4 knocks you out.'); }
+  if (floor > 0 && floor < FLOORS - 1 && !fell) { fell = true; say('You\'re still in! Only falling off floor 4 knocks you out.'); }
+  else if (fell && game.time - lessonAt < 3.5) return; // let that one be read, then carry on
   else if (lesson === 0 && game.time > 3) { lesson = 1; say(coarse() ? 'Tiles drop behind you. Tap Hop to jump a gap.' : 'Tiles drop behind you. Space or click hops a gap.'); }
   else if (lesson === 1 && game.time - lessonAt > 5) { lesson = 2; say('Run over a charm to carry it. The others want them too!'); }
   else if (lesson > 0 && game.time - lessonAt > 5) $('hint').hidden = true;
@@ -276,6 +278,7 @@ function frame(now: number) {
   view.draw(now / 1000, state === 'paused' ? 0 : dt, follow, acc / DT);
   if (state !== 'menu' && game.you) { hud(now); paintCharm(); }
 }
+for (const c of document.querySelectorAll<HTMLCanvasElement>('#charms canvas')) view.charm(c.dataset.c as Charm, 48, 84, 72, 0, c.getContext('2d')!);
 sound(); paintMenu(); requestAnimationFrame(frame);
 
 // Used by the automated play-tests.
