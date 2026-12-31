@@ -10,9 +10,12 @@ export const FALL = 0.75; // seconds to drop one floor, for tops and tiles alike
 export const EDGE_AT = 50, EDGE_EVERY = 3.2; // when the rims start to go, and the gap between rings
 export const BODY = 0.5; // collision radius
 
-// Charms sit on tiles. Whoever reaches one first gets it, bots included, and it works at once.
+// Charms sit on tiles. Whoever reaches one first carries it, bots included, and picks the moment to use it.
+// You carry one: picking up another sets off the one you have.
 export type Charm = 'feather' | 'hammer' | 'gold';
 export const CHARMS: Charm[] = ['feather', 'hammer', 'gold'];
+export const PATIENCE = 5; // your first tile waits this long for you to start moving
+export const CATCH = 0.55, CATCH_TIME = 0.18; // a feather can still catch you this far into a fall, and how long it takes to lift you back
 export const FLOAT = 3; // seconds the feather keeps you up
 export const CHARM_AT = 0.5, CHARM_EVERY = 1.6, CHARMS_PER_FLOOR = 4; // the first one, and the gap between them
 export const REACH = 1.9, THROW = 13, MEND = 4.6; // the hammer cracks tiles this near each of the 3 closest rivals within THROW; the mender's reach
@@ -25,6 +28,7 @@ export interface Top {
   x: number; y: number; vx: number; vy: number;
   dirX: number; dirY: number; // wanted direction, length 0..1
   floor: number; fall: number; // fall: -1 on a floor, else 0..1 on the way to the next
+  held: Charm | null; rising: boolean; still: number; // charm carried; being lifted back by a feather; seconds your first tile will still wait
   float: number; // seconds of feather left: no weight, so tiles hold and holes don't matter
   hop: number; hopWait: number; // hop: seconds left in the air
   alive: boolean; place: number; outAt: number; dropped: number;
@@ -34,6 +38,7 @@ export type Ev =
   | { t: 'drop'; floor: number; c: number } | { t: 'patch'; floor: number; c: number } | { t: 'smash'; floor: number; c: number }
   | { t: 'touch'; floor: number; c: number; id: number } | { t: 'slip'; id: number } | { t: 'land'; id: number; floor: number }
   | { t: 'hop'; id: number } | { t: 'bump'; id: number; other: number; power: number } | { t: 'out'; id: number; place: number } | { t: 'edge'; ring: number } | { t: 'over' }
+  | { t: 'take'; id: number; kind: Charm; floor: number; c: number }
   | { t: 'charm'; id: number; kind: Charm; floor: number; c: number; hit: number[] };
 
 export interface Options { seed?: number; level?: Level; bots?: number; names?: string[]; hues?: number[]; player?: { name: string; hue: number } | null }
@@ -64,7 +69,7 @@ export class Game {
     const bots = o.bots ?? PLAYERS - 1, total = bots + (o.player ? 1 : 0), spin = this.rng() * 7;
     const add = (name: string, hue: number, you: boolean) => {
       const i = this.tops.length, a = spin + (i / total) * Math.PI * 2;
-      const t: Top = { id: i, name, hue, you, x: Math.cos(a) * (RADIUS + 0.5), y: Math.sin(a) * (RADIUS + 0.5), vx: 0, vy: 0, dirX: 0, dirY: 0, floor: 0, fall: -1, float: 0, hop: 0, hopWait: 0, alive: true, place: 0, outAt: 0, dropped: 0, brain: you ? null : makeBrain(o.level ?? 'normal', this.rng) };
+      const t: Top = { id: i, name, hue, you, x: Math.cos(a) * (RADIUS + 0.5), y: Math.sin(a) * (RADIUS + 0.5), vx: 0, vy: 0, dirX: 0, dirY: 0, floor: 0, fall: -1, held: null, rising: false, still: you ? PATIENCE : 0, float: 0, hop: 0, hopWait: 0, alive: true, place: 0, outAt: 0, dropped: 0, brain: you ? null : makeBrain(o.level ?? 'normal', this.rng) };
       this.tops.push(t); if (you) this.you = t;
     };
     if (o.player) add(o.player.name, o.player.hue, true);
@@ -83,7 +88,7 @@ export class Game {
     if (d < 0.1) { dx = t.vx; dy = t.vy; d = Math.hypot(dx, dy); }
     if (d < 0.1) return false;
     t.vx = (dx / d) * HOP_SPEED; t.vy = (dy / d) * HOP_SPEED;
-    t.hop = HOP_TIME; t.hopWait = HOP_WAIT;
+    t.hop = HOP_TIME; t.hopWait = HOP_WAIT; t.still = 0;
     this.events.push({ t: 'hop', id: t.id });
     return true;
   }
@@ -142,7 +147,8 @@ export class Game {
         else t.fall = 0; // through another hole
       }
       if (t.fall < 0 && t.hop <= 0) this.grab(t);
-      if (t.fall < 0 && t.hop <= 0 && t.float <= 0) {
+      if (t.still > 0) t.still = Math.hypot(t.dirX, t.dirY) > 0.1 ? 0 : t.still - dt;
+      if (t.fall < 0 && t.hop <= 0 && t.float <= 0 && t.still <= 0) {
         const c = this.g.at(t.x, t.y);
         if (this.solid(t.floor, c)) this.touch(t.floor, c, t.id);
         else { t.fall = 0; this.events.push({ t: 'slip', id: t.id }); }
@@ -174,8 +180,17 @@ export class Game {
     const { g } = this, i = this.charms.findIndex(q => q.floor === t.floor && Math.hypot(g.x[q.c] - t.x, g.y[q.c] - t.y) < 1);
     if (i < 0) return;
     const { kind, c } = this.charms[i]; this.charms.splice(i, 1);
-    const hit: number[] = [];
-    if (kind === 'feather') t.float = FLOAT;
+    if (t.held) this.use(t);
+    t.held = kind;
+    this.events.push({ t: 'take', id: t.id, kind, floor: t.floor, c });
+  }
+  /** Set off the charm you carry. Only a feather works in mid-fall, and only early in it. */
+  use(t: Top): boolean {
+    const kind = t.held, { g } = this;
+    if (!kind || !t.alive || this.time < 0 || this.over || t.rising || (t.fall >= 0 && (kind !== 'feather' || t.fall > CATCH))) return false;
+    t.held = null; t.still = 0;
+    const c = g.at(t.x, t.y), hit: number[] = [];
+    if (kind === 'feather') { if (t.fall >= 0) t.rising = true; else t.float = FLOAT; }
     else if (kind === 'hammer') {
       const away = (o: Top) => Math.hypot(o.x - t.x, o.y - t.y);
       const all = this.tops.filter(o => o !== t && o.alive && o.fall < 0 && o.float <= 0), near = all.filter(o => o.floor === t.floor && away(o) < THROW);
@@ -192,6 +207,7 @@ export class Game {
       }
     }
     this.events.push({ t: 'charm', id: t.id, kind, floor: t.floor, c, hit });
+    return true;
   }
 
   private move(t: Top, dt: number) {
@@ -202,7 +218,8 @@ export class Game {
       const grip = t.fall >= 0 ? 4 : 11, sp = t.fall >= 0 ? SPEED * 0.6 : SPEED, k = 1 - Math.exp(-grip * dt);
       t.vx += (t.dirX * sp - t.vx) * k; t.vy += (t.dirY * sp - t.vy) * k;
     }
-    if (t.fall >= 0) t.fall += dt / FALL;
+    if (t.rising) { t.fall -= dt / CATCH_TIME; if (t.fall <= 0) { t.fall = -1; t.rising = false; t.float = FLOAT; } }
+    else if (t.fall >= 0) t.fall += dt / FALL;
     t.x += t.vx * dt; t.y += t.vy * dt;
     // A rail runs round the tower: you slide along it.
     const lim = RADIUS * 1.5 + 0.42;

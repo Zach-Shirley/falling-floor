@@ -189,8 +189,8 @@ export class View {
   wave(x: number, y: number, z: number, kind: Charm) { this.waves.push({ x, y, z, t: 0, r: kind === 'hammer' ? REACH + 0.3 : kind === 'gold' ? MEND : 1.6, hue: kind === 'hammer' ? 10 : kind === 'gold' ? 45 : 195 }); }
 
   /** A bobbing token over its tile. */
-  private charm(kind: Charm, sx: number, sy: number, s: number, now: number) {
-    const { ctx } = this, r = s * 0.5, y = sy - s * (0.42 + 0.07 * Math.sin(now * 3.5 + sx * 0.01));
+  charm(kind: Charm, sx: number, sy: number, s: number, now: number, ctx = this.ctx) {
+    const r = s * 0.6, y = sy - s * (0.5 + 0.07 * Math.sin(now * 3.5 + sx * 0.01));
     ctx.fillStyle = 'rgba(20,10,40,0.35)'; ctx.beginPath(); ctx.ellipse(sx, sy + r * 0.2, r * 0.7, r * 0.34, 0, 0, 7); ctx.fill();
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(sx, y, r * 1.08, 0, 7); ctx.fill();
     ctx.fillStyle = kind === 'feather' ? '#2f9fd0' : kind === 'hammer' ? '#d8432f' : '#e0a21a'; ctx.beginPath(); ctx.arc(sx, y, r * 0.92, 0, 7); ctx.fill();
@@ -239,6 +239,7 @@ export class View {
     if (!down && z - this.z < 0.5) {
       const n = this.label(t), lw = n.width / this.dpr, lh = n.height / this.dpr;
       ctx.globalAlpha = a; ctx.drawImage(n, sx - lw / 2, sy - r * 1.55 - up - lh * 0.73, lw, lh);
+      if (t.held) this.charm(t.held, sx + r * 1.25, sy - up, s * 0.55, 0); // what they carry, so you can see a hammer coming
     }
     ctx.globalAlpha = 1;
   }

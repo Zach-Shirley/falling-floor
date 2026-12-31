@@ -2,17 +2,17 @@
 // often they look, how often they pick a poor route, how readily they hop, and how often they freeze up
 // when holes close in. Speed and rules never change.
 import type { Game, Level, Top } from './game';
-import { FLOORS, HOP_SPEED, HOP_TIME } from './game';
+import { FLOORS, HOP_SPEED, HOP_TIME, MEND, THROW } from './game';
 
 export const LEVELS: Record<Level, { look: number; noise: number; hop: number; ahead: number; freeze: number; charm: number }> = {
   easy: { charm: 0.3, look: 0.36, noise: 9, hop: 0.35, ahead: 8, freeze: 0.09 },
   normal: { charm: 2.5, look: 0.26, noise: 6, hop: 0.7, ahead: 12, freeze: 0.045 },
   hard: { charm: 5, look: 0.08, noise: 0.8, hop: 1, ahead: 45, freeze: 0 },
 };
-export interface Brain { l: (typeof LEVELS)[Level]; wait: number; goal: number; from: number; frozen: number }
+export interface Brain { l: (typeof LEVELS)[Level]; wait: number; goal: number; from: number; frozen: number; held: number }
 export function makeBrain(level: Level, rng: () => number): Brain {
   const l = LEVELS[level];
-  return { l: { ...l, noise: l.noise * (0.7 + rng() * 0.6), look: l.look * (0.8 + rng() * 0.4) }, wait: 0.1 + rng() * 0.3, goal: -1, from: -1, frozen: 0 };
+  return { l: { ...l, noise: l.noise * (0.7 + rng() * 0.6), look: l.look * (0.8 + rng() * 0.4) }, wait: 0.1 + rng() * 0.3, goal: -1, from: -1, frozen: 0, held: 0 };
 }
 
 let stamp = new Int32Array(0), mark = 0; // reused, so thinking makes no garbage
@@ -34,6 +34,7 @@ export function room(game: Game, floor: number, c: number, cap: number): number 
 export function think(game: Game, t: Top, dt: number) {
   const b = t.brain!, { g } = game;
   b.wait -= dt; b.frozen -= dt;
+  if (t.held === 'feather' && t.fall >= 0 && t.fall < 0.03 && game.rng() < b.l.hop ** 2) { game.use(t); return; }
   if (t.fall >= 0) { // steer the drop toward the nearest standing tile below
     const f = t.floor + 1; t.dirX = t.dirY = 0; b.goal = -1;
     if (f >= FLOORS || game.solid(f, g.at(t.x, t.y))) return;
@@ -62,6 +63,12 @@ export function think(game: Game, t: Top, dt: number) {
   }
   if (ways < 4 && game.rng() < b.l.freeze) { b.frozen = 0.35 + game.rng() * 0.3; b.goal = -1; t.dirX = t.dirY = 0; return; }
   const trapped = best < 0 || room(game, t.floor, best, 6) < 4;
+  if (t.held) {
+    b.held += b.l.look;
+    if (t.held === 'hammer') { if (b.held > 4 || game.tops.filter(o => o !== t && o.alive && o.fall < 0 && o.floor === t.floor && Math.hypot(o.x - t.x, o.y - t.y) < THROW * 0.6).length > 1) game.use(t); }
+    else if (t.held === 'gold') { if (trapped || holes(game, t) > 14) game.use(t); }
+    else if (trapped && t.hopWait > 0) game.use(t);
+  } else b.held = 0;
   if (trapped && t.hopWait <= 0 && game.rng() < b.l.hop) {
     const far = HOP_SPEED * HOP_TIME; let hb = -1, hs = 5;
     for (let k = 0; k < 12; k++) {
@@ -78,6 +85,12 @@ export function think(game: Game, t: Top, dt: number) {
     return;
   }
   b.goal = best; b.from = here; aim(game, t, best);
+}
+
+function holes(game: Game, t: Top) {
+  let n = 0;
+  for (let c = 0; c < game.g.n; c++) if (!game.tiles[t.floor][c] && Math.hypot(game.g.x[c] - t.x, game.g.y[c] - t.y) < MEND) n++;
+  return n;
 }
 
 function rate(game: Game, t: Top, n: number): number {

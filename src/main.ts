@@ -1,5 +1,5 @@
 import './style.css';
-import { Game, FLOORS, PLAYERS, type Level, type Top } from './game';
+import { CATCH, Game, FLOORS, PLAYERS, type Charm, type Level, type Top } from './game';
 import { View } from './render';
 import * as audio from './audio';
 
@@ -35,7 +35,7 @@ function show(id: string | null) { for (const s of ['menu', 'paused', 'over']) $
 function start() {
   audio.unlock(); audio.quiet(false);
   runId++; game = make(true); view.setGame(game); follow = game.you; state = 'play'; acc = 0; seenPatch = false; lastCount = 9; hopWas = 0; clearInput();
-  $('hud').hidden = false; $('hop').hidden = false; $('again2').hidden = true; show(null);
+  $('hud').hidden = false; $('hop').hidden = false; shown = undefined; $('again2').hidden = true; show(null);
   $('hint').hidden = save.rounds >= 3;
   lesson = 0; lessonAt = 0;
   $('hint').textContent = coarse() ? 'Drag anywhere to steer. Keep moving!' : 'Steer with the mouse, arrow keys or W A S D. Keep moving!';
@@ -62,7 +62,7 @@ function finish() {
   $('o-title').textContent = won ? (shared ? '🏆 Shared win!' : '🏆 Last one spinning!') : `${ord(y.place)} of ${PLAYERS}`;
   $('o-why').textContent = won ? `You beat the ${save.level} bots` : y.place <= 3 ? 'So close!' : 'You ran out of floor';
   $('o-time').textContent = clock(y.outAt); $('o-tiles').textContent = String(y.dropped); $('o-streak').textContent = String(save.streak);
-  $('watch').hidden = game.over; $('hop').hidden = true; $('hint').hidden = true;
+  $('watch').hidden = game.over; $('hop').hidden = true; $('use').hidden = true; $('hint').hidden = true;
   const run = runId;
   setTimeout(() => { if (run !== runId || state !== 'over') return;
     show('over');
@@ -92,11 +92,13 @@ function steer() {
   }
   y.dirX = dx; y.dirY = dy;
 }
+function use() { if (state === 'play' && game.you) game.use(game.you); }
 function hop() { if (state === 'play' && game.you) { steer(); game.hop(game.you); } }
 addEventListener('keydown', e => {
   if (MAP[e.code]) { if (state === 'play') { e.preventDefault(); keys.add(e.code); mouse = null; } return; }
   if (e.repeat) return;
   if (e.code === 'Space' && state === 'play') { e.preventDefault(); hop(); }
+  else if (e.code === 'KeyE' && state === 'play') use();
   else if (e.code === 'Escape' || e.code === 'KeyP') { if (state === 'paused') resume(); else pause(); }
   else if (e.code === 'Enter' && !(e.target instanceof HTMLButtonElement)) {
     if (state === 'paused') resume();
@@ -109,7 +111,7 @@ $('scene').addEventListener('pointerdown', e => {
   audio.unlock();
   if (state !== 'play') return;
   e.preventDefault();
-  if (e.pointerType === 'mouse') { if (e.button === 0) { if (!keys.size) mouse = [e.clientX, e.clientY]; hop(); } return; }
+  if (e.pointerType === 'mouse') { if (e.button === 0) { if (!keys.size) mouse = [e.clientX, e.clientY]; hop(); } else if (e.button === 2) use(); return; }
   if (touch >= 0) { hop(); return; } // a second finger anywhere hops too
   touch = e.pointerId; origin = [e.clientX, e.clientY]; stickDir = [0, 0];
   const s = $('stick'); s.style.left = e.clientX + 'px'; s.style.top = e.clientY + 'px'; s.hidden = false; $('knob').style.transform = '';
@@ -132,6 +134,7 @@ document.addEventListener('visibilitychange', () => {
   else if (state !== 'paused') audio.quiet(false);
 });
 $('hop').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); hop(); });
+$('use').addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); use(); });
 
 // ---------- buttons ----------
 const on = (id: string, fn: () => void) => $(id).addEventListener('click', () => { audio.unlock(); audio.click(); fn(); $(id).blur(); });
@@ -188,6 +191,10 @@ function events() {
     } else if (e.t === 'out') {
       if (game.tops[e.id].you) finish();
       else if (loud) { audio.rival(); if (state === 'play' && game.left > 1) toast(`${game.tops[e.id].name} is out · ${game.left} left`); }
+    } else if (e.t === 'take') {
+      const t = game.tops[e.id];
+      if (seen(e.floor)) view.burst(t.x, t.y, e.floor, e.kind === 'hammer' ? 12 : e.kind === 'gold' ? 45 : 195, 8, 3, 75);
+      if (t.you && state === 'play') { audio.ready(); if (save.rounds < 3) say(`${coarse() ? 'Tap it' : 'Press E or right click'} ${WHEN[e.kind]}`); }
     } else if (e.t === 'charm') {
       const t = game.tops[e.id];
       if (e.kind === 'hammer') for (const id of e.hit) { const o = game.tops[id]; if (seen(o.floor)) { view.wave(o.x, o.y, o.floor, 'hammer'); view.burst(o.x, o.y, o.floor, 12, 14, 5, 70); } }
@@ -195,6 +202,7 @@ function events() {
       const struck = e.hit.some(id => game.tops[id].you);
       if (loud && (t.you || struck || (e.floor === view.game.you?.floor && Math.hypot(t.x - view.x, t.y - view.y) < 6))) { audio.charm(e.kind); if (struck) view.shake = Math.max(view.shake, 8); }
       if (struck && state === 'play') toast(`${t.name}'s hammer! Run!`);
+      if (t.you && !t.held) $('hint').hidden = true;
       if (t.you && state === 'play') toast(e.kind === 'feather' ? 'Feather: float over holes!' : e.kind === 'hammer' ? (e.hit.length ? `Hammer: cracked ${e.hit.length === 1 ? game.tops[e.hit[0]].name + '\'s floor' : e.hit.length + ' rivals\' floors'}!` : 'Hammer: nobody near') : 'Mender: floor good as new!');
     } else if (e.t === 'edge') {
       if (loud) { audio.edge(); view.shake = 6; if (e.ring === g.R) toast('⚠ The edges are dropping!'); }
@@ -208,6 +216,18 @@ function events() {
   game.events.length = 0;
 }
 
+const NAME: Record<Charm, string> = { feather: 'Feather', hammer: 'Hammer', gold: 'Mender' };
+const WHEN: Record<Charm, string> = { feather: 'to float over holes, even as you start to fall', hammer: 'to crack the floor under the 3 nearest rivals', gold: 'to fill the holes around you' };
+let shown: Charm | null | undefined;
+/** The charm you carry, as a big picture button. */
+function paintCharm() {
+  const y = game.you!, k = state === 'over' || !y.alive ? null : y.held;
+  if (k !== shown) {
+    shown = k; $('use').hidden = !k;
+    if (k) { const c = $<HTMLCanvasElement>('use-pic'), x = c.getContext('2d')!; x.clearRect(0, 0, 144, 144); view.charm(k, 72, 126, 108, 0, x); $('use-name').textContent = NAME[k]; $('use').setAttribute('aria-label', `Use the ${NAME[k].toLowerCase()}`); c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
+  }
+  $('use').classList.toggle('now', k === 'feather' && y.fall >= 0 && y.fall < CATCH);
+}
 let boardWas = '';
 function set(id: string, s: string) { const e = $(id); if (e.textContent !== s) e.textContent = s; }
 /** The first three rounds explain themselves, one line at a time. */
@@ -215,7 +235,7 @@ function teach(floor = 0) {
   if (save.rounds >= 3) return;
   if (floor > 0 && floor < FLOORS - 1 && lesson < 3) { lesson = 3; say('You\'re still in! Only falling off floor 4 knocks you out.'); }
   else if (lesson === 0 && game.time > 3) { lesson = 1; say(coarse() ? 'Tiles drop behind you. Tap Hop to jump a gap.' : 'Tiles drop behind you. Space or click hops a gap.'); }
-  else if (lesson === 1 && game.time - lessonAt > 5) { lesson = 2; say('Run over a charm to use it. The others want them too!'); }
+  else if (lesson === 1 && game.time - lessonAt > 5) { lesson = 2; say('Run over a charm to carry it. The others want them too!'); }
   else if (lesson > 0 && game.time - lessonAt > 5) $('hint').hidden = true;
 }
 function say(s: string) { const h = $('hint'); h.textContent = s; h.hidden = false; lessonAt = game.time; }
@@ -254,7 +274,7 @@ function frame(now: number) {
   if (state !== 'menu' && game.you?.alive) follow = game.you;
   else if (!follow || !follow.alive) follow = game.board().find(t => t.alive) ?? follow;
   view.draw(now / 1000, state === 'paused' ? 0 : dt, follow, acc / DT);
-  if (state !== 'menu' && game.you) hud(now);
+  if (state !== 'menu' && game.you) { hud(now); paintCharm(); }
 }
 sound(); paintMenu(); requestAnimationFrame(frame);
 

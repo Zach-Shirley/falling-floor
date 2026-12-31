@@ -17,6 +17,7 @@
       <ol id="board"></ol>
       <div id="corner"><button id="pause" class="round" type="button" aria-label="Pause">❚❚</button><button id="mute" class="round" type="button" aria-label="Mute">🔊</button></div>
       <button id="hop" type="button" aria-label="Hop"><b>Hop</b><small>Space</small></button>
+      <button id="use" type="button" hidden><canvas id="use-pic" width="144" height="144"></canvas><b id="use-name"></b></button>
       <button id="again2" class="btn main" type="button" hidden>Play again</button>
     </div>
     <div id="hint" hidden></div>
@@ -34,7 +35,7 @@
         <ul class="tips">
           <li><b>Keep moving.</b> Stand still and you drop.</li>
           <li><b>Hop</b> over holes: <span class="t">the Hop button</span><span class="k">Space or click</span>.</li>
-          <li><b>Grab charms:</b> a feather floats you, a hammer cracks the floor under rivals, a mender fills holes.</li>
+          <li><b>Carry a charm</b> and pick your moment (<span class="t">tap its button</span><span class="k">E or right click</span>): a feather floats you, even as you start to fall, a hammer cracks the floor under rivals, a mender fills holes.</li>
           <li><b class="gold">Gold-mended tiles:</b> a tile that drops fills the hole below it. They're brittle.</li>
         </ul>
         <div class="pair"><button class="btn small" data-m="music" type="button"></button><button class="btn small" data-m="sfx" type="button"></button></div>

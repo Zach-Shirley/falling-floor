@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { Game, FLOORS, SOLID, GONE, PATCH, CRUMBLE, FALL, FLOAT, type Charm, type Level } from '../src/game';
+import { Game, FLOORS, SOLID, GONE, PATCH, CRUMBLE, FALL, FLOAT, PATIENCE, type Charm, type Level } from '../src/game';
 import { makeBrain } from '../src/bot';
 
-const solo = () => { const g = new Game({ seed: 1, bots: 1, player: { name: 'You', hue: 0 } }); g.time = 0; g.tops[1].brain = null; g.tops[1].x = -9; g.tops[1].y = 0; const y = g.you!; y.x = y.y = 0; return g; };
+const solo = () => { const g = new Game({ seed: 1, bots: 1, player: { name: 'You', hue: 0 } }); g.time = 0; g.tops[1].brain = null; g.tops[1].x = -9; g.tops[1].y = 0; const y = g.you!; y.x = y.y = 0; y.still = 0; return g; };
 const run = (g: Game, s: number) => { for (let i = 0; i < Math.round(s * 60); i++) g.step(1 / 60); };
 const mid = (g: Game) => g.g.at(0, 0);
 
@@ -41,7 +41,7 @@ describe('tops', () => {
   });
 });
 describe('charms', () => {
-  const give = (g: Game, kind: Charm) => { g.charms = [{ floor: 0, c: mid(g), kind }]; g.step(1 / 60); };
+  const give = (g: Game, kind: Charm) => { g.charms = [{ floor: 0, c: mid(g), kind }]; g.step(1 / 60); expect(g.you!.held).toBe(kind); expect(g.use(g.you!)).toBe(true); };
   it('the feather holds you over a hole without touching tiles, then lets you down', () => {
     const g = solo(), y = g.you!; give(g, 'feather'); expect(g.charms.some(q => q.c === mid(g))).toBe(false);
     g.tiles[0][mid(g)] = GONE; run(g, FLOAT - 0.2); expect(y.fall).toBe(-1); expect(y.floor).toBe(0); run(g, 0.4); expect(y.fall).toBeGreaterThanOrEqual(0);
@@ -49,7 +49,7 @@ describe('charms', () => {
   it('the hammer cracks the floor under a rival, not under you, and running straight out saves them', () => {
     for (const runs of [false, true]) {
       const g = solo(), y = g.you!, o = g.tops[1]; o.x = 6 * Math.sqrt(3); o.y = 0; if (runs) { o.dirX = -1; o.vx = -5; y.y = 6; }
-      g.charms = [{ floor: 0, c: g.g.at(y.x, y.y), kind: 'hammer' }]; g.step(1 / 60);
+      g.charms = [{ floor: 0, c: g.g.at(y.x, y.y), kind: 'hammer' }]; g.step(1 / 60); g.use(y);
       expect(g.heat[0][g.g.at(5 * Math.sqrt(3), 0)]).toBeGreaterThan(0); expect(g.heat[0][g.g.at(y.x, y.y + 1.6)]).toBe(0);
       run(g, 0.75); expect(o.fall >= 0 || o.floor > 0).toBe(!runs);
     }
@@ -57,6 +57,22 @@ describe('charms', () => {
   it('with nobody on your floor the hammer reaches rivals on another', () => {
     const g = solo(), o = g.tops[1]; o.floor = 2; o.x = o.y = 0; give(g, 'hammer');
     expect(g.heat[2][mid(g)]).toBeGreaterThan(0); expect(g.events.some(e => e.t === 'charm' && e.hit.includes(1))).toBe(true);
+  });
+  it('a feather catches you early in a fall, not late, and nothing else works in the air', () => {
+    for (const late of [false, true]) {
+      const g = solo(), y = g.you!; y.held = 'feather'; g.tiles[0][mid(g)] = GONE; run(g, late ? 0.6 : 0.2); expect(y.fall).toBeGreaterThan(0);
+      expect(g.use(y)).toBe(!late); run(g, 0.12); expect(y.floor).toBe(0); expect(y.fall < 0).toBe(!late); if (!late) expect(y.float).toBeGreaterThan(2);
+    }
+    const g = solo(), y = g.you!; y.held = 'hammer'; y.fall = 0.1; expect(g.use(y)).toBe(false); expect(y.held).toBe('hammer');
+  });
+  it('picking up a second charm sets off the first', () => {
+    const g = solo(), y = g.you!; y.held = 'feather'; g.charms = [{ floor: 0, c: mid(g), kind: 'gold' }]; g.step(1 / 60);
+    expect(y.held).toBe('gold'); expect(y.float).toBeGreaterThan(0);
+  });
+  it('your first tile waits for you to move, but not for ever', () => {
+    const idle = solo(); idle.you!.still = PATIENCE; run(idle, 3); expect(idle.you!.fall).toBe(-1); expect(idle.heat[0][mid(idle)]).toBe(0);
+    run(idle, PATIENCE - 2.7); expect(idle.heat[0][mid(idle)]).toBeGreaterThan(0);
+    const go = solo(); go.you!.still = PATIENCE; go.you!.dirX = 1; run(go, 0.1); expect(go.heat[0][mid(go)]).toBeGreaterThan(0);
   });
   it('gold makes the holes near you good as new', () => {
     const g = solo(), c = g.g.at(2 * Math.sqrt(3), 0), far = g.g.at(5 * Math.sqrt(3), 0); g.tiles[0][c] = g.tiles[0][far] = GONE; give(g, 'gold');
