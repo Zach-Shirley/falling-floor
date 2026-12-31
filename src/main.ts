@@ -5,11 +5,12 @@ import * as audio from './audio';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const KEY = 'falling-floor.v1';
-const save = { level: 'normal' as Level, hue: 350, music: true, sfx: true, rounds: 0, wins: { easy: 0, normal: 0, hard: 0 }, streak: 0, best: 0, seen: 0 };
+const save = { level: 'easy' as Level, // new players start on Easy; anyone who has played keeps their own level
+  hue: 350, music: true, sfx: true, rounds: 0, wins: { easy: 0, normal: 0, hard: 0 }, streak: 0, best: 0, seen: 0 };
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || '{}');
   Object.assign(save, s, { wins: { ...save.wins, ...(s.wins || {}) } });
-  if (!['easy', 'normal', 'hard'].includes(save.level)) save.level = 'normal';
+  if (!['easy', 'normal', 'hard'].includes(save.level)) save.level = 'easy';
 } catch { /* fresh start */ }
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* private mode */ } };
 
@@ -52,6 +53,7 @@ const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 function toast(s: string) { const t = $('toast'); t.textContent = s; t.classList.remove('on'); void t.offsetWidth; t.classList.add('on'); }
 
+const NEXT: Partial<Record<Level, 'normal' | 'hard'>> = { easy: 'normal', normal: 'hard' };
 const TIPS = ['hop just before a gap, not over it.', 'stay near the middle. The edges run out of floor first.', 'a feather can catch you just as you start to fall.', 'keep turning. Leave yourself a way back.', 'you carry one charm. Picking up another sets off the first.', 'Easy has slower rivals.'];
 function finish() {
   if (state !== 'play') return;
@@ -61,7 +63,7 @@ function finish() {
   else { save.streak = 0; audio.out(); }
   persist();
   $('o-title').textContent = won ? (shared ? '🏆 Shared win!' : '🏆 Last one spinning!') : `${ord(y.place)} of ${PLAYERS}`;
-  $('o-why').textContent = won ? `You beat the ${save.level} bots` : y.place <= 3 ? 'So close!' : save.rounds <= 6 ? `Tip: ${TIPS[(save.rounds - 1) % TIPS.length]}` : 'You ran out of floor';
+  $('o-why').textContent = won ? `You beat the ${save.level} bots${NEXT[save.level] && !save.wins[NEXT[save.level]!] ? `. ${NEXT[save.level] === 'hard' ? 'Hard' : 'Normal'} is next!` : ''}` : y.place <= 3 ? 'So close!' : save.rounds <= 6 ? `Tip: ${save.level === 'easy' && save.rounds === 6 ? 'a hammer cracks the floor under the three nearest rivals.' : TIPS[(save.rounds - 1) % TIPS.length]}` : 'You ran out of floor';
   $('o-time').textContent = clock(y.outAt); $('o-tiles').textContent = String(y.dropped); $('o-streak').textContent = String(save.streak);
   $('watch').hidden = game.over; $('hop').hidden = true; $('use').hidden = true; $('hint').hidden = true;
   const run = runId;
